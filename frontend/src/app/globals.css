@@ -29,28 +29,32 @@
     --border: 220 13% 91%;
     --input: 220 13% 91%;
     --ring: 224 71.4% 4.1%;
-    --radius: 0.5rem;
+    --brand: 217 91% 60%;
+    --brand-2: 189 94% 43%;
+    --radius: 0.75rem;
   }
 
   /* Dark theme is the default for a monitoring app */
   .dark {
-    --background: 224 71.4% 4.1%;
-    --foreground: 210 20% 98%;
-    --card: 224 71.4% 6%;
+    --background: 226 50% 3.5%;
+    --foreground: 210 25% 97%;
+    --card: 225 42% 6.5%;
     --card-foreground: 210 20% 98%;
     --primary: 210 20% 98%;
     --primary-foreground: 220.9 39.3% 11%;
-    --secondary: 215 27.9% 16.9%;
+    --secondary: 222 30% 13%;
     --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 215 27.9% 16.9%;
+    --muted: 222 30% 13%;
+    --muted-foreground: 218 14% 64%;
+    --accent: 222 30% 13%;
     --accent-foreground: 210 20% 98%;
     --destructive: 0 62.8% 50.6%;
     --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 216 12.2% 83.9%;
+    --border: 222 28% 15%;
+    --input: 222 28% 15%;
+    --ring: 217 91% 60%;
+    --brand: 217 91% 62%;
+    --brand-2: 189 94% 50%;
   }
 
   /* Apply a consistent base to all elements */
@@ -60,26 +64,53 @@
 
   body {
     @apply bg-background text-foreground;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    font-feature-settings: "rlig" 1, "calt" 1, "cv11" 1, "ss01" 1;
+    text-rendering: optimizeLegibility;
   }
 
-  /* Smooth scrolling for the whole page */
+  ::selection {
+    background: hsl(var(--brand) / 0.35);
+    color: hsl(var(--foreground));
+  }
+
+  /* Smooth scrolling for the whole page (disabled for reduced-motion users) */
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+    border-radius: 0.5rem;
   }
 
   /* Custom scrollbar styling for the dark monitoring aesthetic */
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    height: 8px;
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-muted;
+    background: transparent;
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-border rounded-full;
+    @apply rounded-full bg-border;
+    border: 2px solid hsl(var(--background));
   }
 
   ::-webkit-scrollbar-thumb:hover {
@@ -90,16 +121,106 @@
 @layer components {
   /* Reusable glass-morphism card effect — popular in dashboards */
   .glass-card {
-    @apply bg-card/80 backdrop-blur-sm border border-border/50 rounded-lg;
+    @apply rounded-lg border border-border/50 bg-card/80 backdrop-blur-sm;
+  }
+
+  /*
+    Premium surface: layered gradient fill + 1px gradient hairline border
+    (drawn with a masked pseudo-element so it works with border-radius).
+  */
+  .surface {
+    position: relative;
+    isolation: isolate;
+    background:
+      linear-gradient(180deg, hsl(var(--card) / 0.92), hsl(var(--card) / 0.72));
+    border: 1px solid hsl(var(--border) / 0.7);
+    box-shadow:
+      0 1px 0 0 hsl(0 0% 100% / 0.04) inset,
+      0 20px 40px -24px hsl(226 60% 2% / 0.8);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  /*
+    Cursor spotlight: JS writes --mx/--my (px) on pointermove; the glow
+    follows the pointer with zero React re-renders.
+  */
+  .spotlight::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    background: radial-gradient(
+      420px circle at var(--mx, 50%) var(--my, 50%),
+      hsl(var(--spot, var(--brand)) / 0.13),
+      transparent 45%
+    );
+  }
+
+  .spotlight::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    background: radial-gradient(
+      260px circle at var(--mx, 50%) var(--my, 50%),
+      hsl(var(--spot, var(--brand)) / 0.6),
+      transparent 60%
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+
+  .spotlight:hover::before,
+  .spotlight:hover::after,
+  .spotlight:focus-within::before,
+  .spotlight:focus-within::after {
+    opacity: 1;
+  }
+
+  .text-gradient {
+    background: linear-gradient(
+      100deg,
+      hsl(var(--foreground)) 10%,
+      hsl(var(--brand)) 55%,
+      hsl(var(--brand-2)) 90%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .eyebrow {
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-brand;
+  }
+
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      hsl(var(--muted) / 0.4) 25%,
+      hsl(var(--muted) / 0.8) 50%,
+      hsl(var(--muted) / 0.4) 75%
+    );
+    background-size: 200% 100%;
+    @apply animate-shimmer rounded-md;
   }
 
   /* Animated status dot — green pulsing = system is live */
   .status-dot {
-    @apply w-2 h-2 rounded-full;
+    @apply h-2 w-2 rounded-full;
   }
 
   .status-dot.live {
-    @apply bg-green-400 animate-pulse-slow;
+    @apply animate-pulse-slow bg-green-400;
   }
 
   .status-dot.error {
@@ -108,6 +229,20 @@
 
   /* Metric value text — large, monospace for numbers */
   .metric-value {
-    @apply text-2xl font-bold font-mono tabular-nums;
+    @apply font-mono text-2xl font-bold tabular-nums;
+  }
+
+  /* Elements GSAP reveals on load start hidden (no flash before hydration). */
+  .gsap-init {
+    visibility: hidden;
+  }
+}
+
+@layer utilities {
+  .bg-grid {
+    background-image:
+      linear-gradient(hsl(var(--border) / 0.35) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(var(--border) / 0.35) 1px, transparent 1px);
+    background-size: 56px 56px;
   }
 }

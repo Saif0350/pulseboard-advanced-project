@@ -18,12 +18,19 @@ statistically realistic data to validate the ML model before deployment."
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import random
+import time
 from datetime import datetime
+from typing import Awaitable, Callable, Optional
 
 from app.domain.entities.metric import MetricName
 from app.application.use_cases.detect_anomalies import DetectAnomaliesUseCase
+
+logger = logging.getLogger(__name__)
+
+BroadcastFn = Callable[[dict], Awaitable[None]]
 
 
 class MetricSimulator:
@@ -56,30 +63,73 @@ class MetricSimulator:
         MetricName.ACTIVE_USERS:    0.05,
     }
 
-    def __init__(self, detect_use_case: DetectAnomaliesUseCase) -> None:
+    def __init__(
+        self,
+        detect_use_case: DetectAnomaliesUseCase,
+        broadcast_fn: Optional[BroadcastFn] = None,
+        interval_seconds: float = 1.0,
+    ) -> None:
         self._detect = detect_use_case
-        self._tick = 0            # seconds elapsed since start
+        self._broadcast = broadcast_fn
+        self._interval = interval_seconds
+        self._tick = 0            # ticks elapsed since start
         self._running = False
         self._spike_countdown: dict[MetricName, int] = {}
 
     async def start(self) -> None:
         """Called by FastAPI lifespan — runs forever until cancelled."""
         self._running = True
+        loop = asyncio.get_running_loop()
+        next_tick = loop.time()
         while self._running:
-            await self._tick_all_metrics()
+            started = time.perf_counter()
+            try:
+                await self._tick_all_metrics()
+            except Exception:  # noqa: BLE001 — never let one bad tick kill the stream
+                logger.exception("Simulator tick failed")
             self._tick += 1
-            await asyncio.sleep(1.0)
+
+            elapsed = time.perf_counter() - started
+            if elapsed > self._interval:
+                logger.warning("Simulator tick took %.2fs (> %.2fs interval)", elapsed, self._interval)
+
+            # Schedule against a fixed cadence so ticks don't drift over time
+            next_tick += self._interval
+            delay = next_tick - loop.time()
+            if delay < 0:
+                next_tick = loop.time()
+                delay = 0
+            await asyncio.sleep(delay)
 
     def stop(self) -> None:
         self._running = False
 
     async def _tick_all_metrics(self) -> None:
-        """Generate one data point for every metric and run anomaly detection."""
-        tasks = [
-            self._detect.execute(metric, self._generate_value(metric))
-            for metric in MetricName
-        ]
-        await asyncio.gather(*tasks, return_exceptions=True)
+        """Generate one data point for every metric, run detection, stream the batch."""
+        now = datetime.utcnow()
+        values = {metric: self._generate_value(metric) for metric in MetricName}
+
+        results = await asyncio.gather(
+            *(self._detect.execute(metric, value, now) for metric, value in values.items()),
+            return_exceptions=True,
+        )
+        for metric, result in zip(values, results):
+            if isinstance(result, Exception):
+                logger.warning("Detection failed for %s: %s", metric.value, result)
+
+        # One batched frame per tick (instead of one per metric) keeps the
+        # WebSocket chatter and client re-renders to a minimum.
+        if self._broadcast is not None:
+            timestamp = now.isoformat()
+            await self._broadcast({
+                "type": "metrics_update",
+                "payload": {
+                    "points": [
+                        {"metric": metric.value, "value": round(value, 4), "timestamp": timestamp}
+                        for metric, value in values.items()
+                    ],
+                },
+            })
 
     def _generate_value(self, metric: MetricName) -> float:
         base = self._BASE[metric]

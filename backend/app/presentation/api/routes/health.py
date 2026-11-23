@@ -6,6 +6,8 @@ from datetime import datetime
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from app.core.config import settings
+
 router = APIRouter(tags=["health"])
 
 
@@ -21,7 +23,7 @@ async def health_check() -> HealthResponse:
     return HealthResponse(
         status="healthy",
         timestamp=datetime.utcnow().isoformat(),
-        version="1.0.0",
+        version=settings.version,
     )
 
 

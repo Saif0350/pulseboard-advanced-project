@@ -64,3 +64,8 @@ async def test_get_single_metric_invalid_name_returns_400(client):
 async def test_get_single_metric_invalid_name_detail_mentions_metric(client):
     response = await client.get("/api/metrics/totally_fake_metric")
     assert "Unknown metric" in response.json()["detail"]
+
+
+async def test_window_minutes_out_of_range_is_rejected(client):
+    assert (await client.get("/api/metrics?window_minutes=0")).status_code == 422
+    assert (await client.get("/api/metrics?window_minutes=100000")).status_code == 422

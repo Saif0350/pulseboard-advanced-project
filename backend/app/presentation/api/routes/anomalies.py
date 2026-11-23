@@ -3,7 +3,7 @@ LAYER 4 — PRESENTATION — app/presentation/api/routes/anomalies.py
 """
 
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from app.application.dto.anomaly_dto import AlertDTO, AnomalyDTO
 from app.application.use_cases.detect_anomalies import (
     AcknowledgeAnomalyUseCase,
@@ -23,7 +23,7 @@ router = APIRouter(tags=["anomalies"])
 
 @router.get("/api/anomalies", response_model=list[AnomalyDTO])
 async def list_anomalies(
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=500),
     repo: IAnomalyRepository = Depends(get_anomaly_repo),
 ) -> list[AnomalyDTO]:
     anomalies = await repo.get_recent(limit=limit)
@@ -32,7 +32,7 @@ async def list_anomalies(
 
 @router.patch("/api/anomalies/{anomaly_id}/acknowledge", response_model=AnomalyDTO)
 async def acknowledge_anomaly(
-    anomaly_id: str,
+    anomaly_id: str = Path(..., min_length=1, max_length=64),
     use_case: AcknowledgeAnomalyUseCase = Depends(get_acknowledge_anomaly_use_case),
 ) -> AnomalyDTO:
     try:
@@ -43,7 +43,7 @@ async def acknowledge_anomaly(
 
 @router.get("/api/alerts", response_model=list[AlertDTO])
 async def list_alerts(
-    alert_status: Optional[str] = None,
+    alert_status: Optional[str] = Query(None, max_length=32),
     repo: IAlertRepository = Depends(get_alert_repo),
 ) -> list[AlertDTO]:
     if alert_status:
@@ -52,7 +52,7 @@ async def list_alerts(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid status: {alert_status}",
+                detail=f"Invalid status. Valid values: {[s.value for s in AlertStatus]}",
             )
         alerts = await repo.get_by_status(parsed)
     else:
@@ -67,7 +67,7 @@ async def list_alerts(
 
 @router.patch("/api/alerts/{alert_id}/resolve", response_model=AlertDTO)
 async def resolve_alert(
-    alert_id: str,
+    alert_id: str = Path(..., min_length=1, max_length=64),
     use_case: ResolveAlertUseCase = Depends(get_resolve_alert_use_case),
 ) -> AlertDTO:
     try:

@@ -16,6 +16,11 @@ interview q: "Why not Z-score?"
 answer: "Z-score assumes normally distributed data. Request rates at 3am
          vs midday are NOT normal — Isolation Forest handles multimodal
          distributions naturally."
+
+Concurrency: detect() builds a fresh model per call instead of sharing one
+mutable estimator. That makes it safe to run from worker threads (the use
+case offloads it with asyncio.to_thread so model fitting never blocks the
+event loop that serves HTTP and WebSocket traffic).
 """
 
 from __future__ import annotations
@@ -37,13 +42,13 @@ class IsolationForestDetector:
     CONTAMINATION = 0.05
     # Minimum points needed before the model can make reliable predictions
     MIN_POINTS = 20
+    N_ESTIMATORS = 100
 
-    def __init__(self) -> None:
-        # One model instance per detector — retrained on each series window
-        self._model = IsolationForest(
+    def _build_model(self) -> IsolationForest:
+        return IsolationForest(
             contamination=self.CONTAMINATION,
             random_state=42,      # reproducible results
-            n_estimators=100,     # number of trees
+            n_estimators=self.N_ESTIMATORS,
         )
 
     def detect(self, series: MetricSeries) -> tuple[bool, float, tuple[float, float]]:
@@ -56,15 +61,17 @@ class IsolationForestDetector:
         if len(series.points) < self.MIN_POINTS:
             return False, 0.0, (0.0, 0.0)
 
-        values = np.array([p.value for p in series.points]).reshape(-1, 1)
-        latest_value = values[-1][0]
+        values = np.fromiter(
+            (p.value for p in series.points), dtype=float, count=len(series.points)
+        ).reshape(-1, 1)
+        latest = values[-1:]
 
-        # Fit on the full window, predict on the latest point only
-        self._model.fit(values)
-        score = self._model.decision_function(values[-1::])[0]
-        prediction = self._model.predict(values[-1::])[0]  # -1 = anomaly, 1 = normal
-
-        is_anomaly = prediction == -1
+        # Fit on the full window, score the latest point only
+        model = self._build_model().fit(values)
+        score = float(model.decision_function(latest)[0])
+        # predict() is exactly `decision_function < 0` — reuse the score
+        # instead of traversing every tree a second time.
+        is_anomaly = score < 0
 
         # Convert raw score to 0–1 confidence.
         # decision_function returns negative scores for anomalies;
@@ -72,8 +79,8 @@ class IsolationForestDetector:
         confidence = float(np.clip(1.0 - (score + 0.5), 0.0, 1.0))
 
         # Expected range = mean ± 2 standard deviations of the window
-        mean = float(np.mean(values))
-        std = float(np.std(values))
+        mean = float(values.mean())
+        std = float(values.std())
         expected_range = (
             max(0.0, mean - 2 * std),
             mean + 2 * std,

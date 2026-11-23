@@ -1,184 +1,223 @@
 /*
   PRESENTATION — src/app/dashboard/page.tsx
-  Next.js App Router page — the main dashboard.
-  Renders at route: /dashboard
+  Next.js App Router page — the main dashboard. Renders at route: /dashboard
+
+  The page owns data loading; each section subscribes to only the store
+  slice it renders, so a 1 Hz metric tick re-renders the metric grid and
+  deep-dive chart — not the incident panels or the hero.
 */
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+
 import { useDashboardStore } from "@/application/use-cases/dashboard-store";
-import { MetricsRepository, AnomalyRepository, AlertRepository } from "@/infrastructure/api/metrics-repository";
+import {
+  MetricsRepository,
+  AnomalyRepository,
+  AlertRepository,
+} from "@/infrastructure/api/metrics-repository";
 import { useMetricsStream } from "@/infrastructure/websocket/useMetricsStream";
-import { ConnectionStatus } from "@/presentation/components/ui/ConnectionStatus";
-import { Card, CardHeader, CardTitle } from "@/presentation/components/ui/Card";
-import { SeverityBadge } from "@/presentation/components/ui/Badge";
-import { Spinner } from "@/presentation/components/ui/Spinner";
-import { cn } from "@/lib/utils";
 import type { MetricName } from "@/domain/entities/metric";
 
-const METRIC_ICONS: Record<MetricName, string> = {
-  cpu_usage:       "⚡",
-  memory_usage:    "💾",
-  request_rate:    "📡",
-  error_rate:      "⚠️",
-  latency_p99:     "⏱️",
-  throughput:      "🚀",
-  revenue_per_min: "💰",
-  active_users:    "👥",
-};
+import { Card } from "@/presentation/components/ui/Card";
+import { Backdrop } from "@/presentation/components/layout/Backdrop";
+import { SiteHeader } from "@/presentation/components/layout/SiteHeader";
+import { SiteFooter } from "@/presentation/components/layout/SiteFooter";
+import { OverviewHero } from "@/presentation/components/dashboard/OverviewHero";
+import { MetricCard } from "@/presentation/components/dashboard/MetricCard";
+import { FocusChart } from "@/presentation/components/dashboard/FocusChart";
+import { AnomalyPanel } from "@/presentation/components/dashboard/AnomalyPanel";
+import { AlertsPanel } from "@/presentation/components/dashboard/AlertsPanel";
+import { SectionHeading } from "@/presentation/components/dashboard/SectionHeading";
+import { Reveal } from "@/presentation/motion/Reveal";
 
-function formatValue(metric: MetricName, value: number): string {
-  switch (metric) {
-    case "cpu_usage": case "memory_usage": case "error_rate":
-      return `${value.toFixed(1)}%`;
-    case "latency_p99":
-      return `${value.toFixed(0)} ms`;
-    case "revenue_per_min":
-      return `$${value.toFixed(2)}`;
-    case "active_users":
-      return value.toLocaleString();
-    default:
-      return `${value.toFixed(1)}/s`;
+const DEFAULT_FOCUS: MetricName = "cpu_usage";
+
+// ── Sections ────────────────────────────────────────────────────────────────
+
+function MetricsGrid({ loading, selected, onSelect }: { loading: boolean; selected: MetricName; onSelect: (m: MetricName) => void }) {
+  const metrics = useDashboardStore((s) => s.metrics);
+  const list = Object.values(metrics);
+
+  if (list.length === 0) {
+    return loading ? (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true" aria-label="Loading dashboard metrics">
+        {Array.from({ length: 8 }, (_, i) => (
+          <div key={i} className="surface rounded-2xl p-5">
+            <div className="skeleton h-9 w-32" />
+            <div className="skeleton mt-5 h-7 w-24" />
+            <div className="skeleton mt-4 h-12 w-full" />
+          </div>
+        ))}
+      </div>
+    ) : (
+      <Card className="py-12 text-center text-muted-foreground">No metric data available.</Card>
+    );
   }
-}
-
-export default function DashboardPage() {
-  const { metrics, anomalies, alerts, connectionStatus, lastUpdated, setMetrics, addAnomaly, addAlert } =
-    useDashboardStore();
-
-  // Connect WebSocket stream for live updates
-  useMetricsStream();
-
-  // Load initial data
-  useEffect(() => {
-    MetricsRepository.getAllMetrics().then(setMetrics).catch(console.error);
-    AnomalyRepository.getAnomalies(20).then((list) => list.forEach(addAnomaly)).catch(console.error);
-    AlertRepository.getAlerts().then((list) => list.forEach(addAlert)).catch(console.error);
-  }, []);
-
-  const metricList = Object.values(metrics);
-  const activeAlerts = alerts.filter((a) => a.status === "active");
-  const recentAnomalies = anomalies.slice(0, 5);
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      {/* ── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">PulseBoard</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            AI-powered real-time operations intelligence
-          </p>
+    <Reveal className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {list.map((series) => (
+        <div key={series.metric} data-reveal>
+          <MetricCard series={series} selected={series.metric === selected} onSelect={onSelect} />
         </div>
-        <div className="flex items-center gap-4">
-          {lastUpdated && (
-            <span className="text-xs text-muted-foreground">
-              Last updated: {new Date(lastUpdated).toLocaleTimeString()}
-            </span>
-          )}
-          <ConnectionStatus status={connectionStatus} />
-        </div>
+      ))}
+    </Reveal>
+  );
+}
+
+function FocusSection({ selected, onSelect }: { selected: MetricName; onSelect: (m: MetricName) => void }) {
+  const series = useDashboardStore((s) => s.metrics[selected]);
+  const names = useDashboardStore(useShallow((s) => Object.keys(s.metrics) as MetricName[]));
+  return (
+    <Reveal>
+      <FocusChart series={series} metrics={names} onSelect={onSelect} />
+    </Reveal>
+  );
+}
+
+function IncidentPanels() {
+  const anomalies = useDashboardStore((s) => s.anomalies);
+  const alerts = useDashboardStore((s) => s.alerts);
+  return (
+    <Reveal className="grid grid-cols-1 gap-5 xl:grid-cols-2" stagger={0.12}>
+      <div data-reveal>
+        <AnomalyPanel anomalies={anomalies} />
       </div>
+      <div data-reveal>
+        <AlertsPanel alerts={alerts} />
+      </div>
+    </Reveal>
+  );
+}
 
-      {/* ── Alert Banner ────────────────────────────────────────────────── */}
-      {activeAlerts.length > 0 && (
-        <div className="mb-6 p-4 rounded-lg border border-red-500/30 bg-red-500/5">
-          <p className="text-sm font-medium text-red-400">
-            🚨 {activeAlerts.length} active alert{activeAlerts.length > 1 ? "s" : ""} —{" "}
-            {activeAlerts[0].title}
-          </p>
-        </div>
-      )}
+// ── Page ────────────────────────────────────────────────────────────────────
 
-      {/* ── Metrics Grid ────────────────────────────────────────────────── */}
-      <section className="mb-8">
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">
-          Live Metrics
-        </h2>
-        {metricList.length === 0 ? (
-          <div className="flex items-center gap-3 text-muted-foreground p-8">
-            <Spinner />
-            <span>Waiting for backend data…</span>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {metricList.map((series) => {
-              const isUp = series.change_pct > 0;
-              const isDown = series.change_pct < 0;
-              return (
-                <Card key={series.metric} className="hover:border-border transition-colors">
-                  <CardHeader>
-                    <CardTitle>{METRIC_ICONS[series.metric as MetricName]} {series.label}</CardTitle>
-                    <span
-                      className={cn(
-                        "text-xs font-mono",
-                        isUp ? "text-green-400" : isDown ? "text-red-400" : "text-muted-foreground"
-                      )}
-                    >
-                      {isUp ? "▲" : isDown ? "▼" : "●"} {Math.abs(series.change_pct).toFixed(1)}%
-                    </span>
-                  </CardHeader>
-                  <p className="text-2xl font-bold font-mono tabular-nums text-foreground">
-                    {formatValue(series.metric as MetricName, series.current)}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">{series.unit}</p>
-                </Card>
-              );
-            })}
+export default function DashboardPage() {
+  const setMetrics = useDashboardStore((s) => s.setMetrics);
+  const mergeAnomalies = useDashboardStore((s) => s.mergeAnomalies);
+  const mergeAlerts = useDashboardStore((s) => s.mergeAlerts);
+  const metricCount = useDashboardStore((s) => Object.keys(s.metrics).length);
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [selected, setSelected] = useState<MetricName>(DEFAULT_FOCUS);
+
+  // After a dropped connection, re-sync the snapshot to fill the gap
+  const resync = useCallback(() => setReloadKey((k) => k + 1), []);
+  useMetricsStream({ onReconnect: resync });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadDashboard() {
+      setLoading(true);
+      setLoadError(null);
+
+      const results = await Promise.allSettled([
+        MetricsRepository.getAllMetrics(),
+        AnomalyRepository.getAnomalies(50),
+        AlertRepository.getAlerts(),
+      ]);
+
+      if (cancelled) return;
+
+      const [metricResult, anomalyResult, alertResult] = results;
+
+      if (metricResult.status === "fulfilled") setMetrics(metricResult.value);
+      if (anomalyResult.status === "fulfilled") mergeAnomalies(anomalyResult.value);
+      if (alertResult.status === "fulfilled") mergeAlerts(alertResult.value);
+
+      if (results.some((result) => result.status === "rejected")) {
+        setLoadError("Some dashboard data could not be loaded.");
+      }
+
+      setLoading(false);
+    }
+
+    void loadDashboard();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey, setMetrics, mergeAnomalies, mergeAlerts]);
+
+  return (
+    <>
+      <a
+        href="#metrics"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-foreground focus:px-4 focus:py-2 focus:text-background"
+      >
+        Skip to live metrics
+      </a>
+      <Backdrop />
+      <SiteHeader />
+
+      <main className="mx-auto max-w-[1440px] px-4 text-foreground md:px-8">
+        <OverviewHero loading={loading && metricCount === 0} />
+
+        {/* Error and retry */}
+        {loadError && (
+          <div
+            role="alert"
+            className="mt-4 flex animate-slide-up flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200 backdrop-blur"
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => setReloadKey((value) => value + 1)}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg border border-amber-500/40 px-3 py-1.5 font-medium transition-colors hover:bg-amber-500/15 disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={loading ? "animate-spin" : undefined} aria-hidden="true" />
+              Retry
+            </button>
           </div>
         )}
-      </section>
 
-      {/* ── Bottom panels ───────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Anomalies */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Anomalies</CardTitle>
-            <span className="text-xs text-muted-foreground">{anomalies.length} total</span>
-          </CardHeader>
-          {recentAnomalies.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-4">No anomalies detected yet.</p>
-          ) : (
-            <ul className="space-y-3 mt-2">
-              {recentAnomalies.map((a) => (
-                <li key={a.id} className="flex items-start gap-3">
-                  <SeverityBadge severity={a.severity} />
-                  <div className="min-w-0">
-                    <p className="text-sm text-foreground truncate">{a.description}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(a.detected_at).toLocaleTimeString()}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <section id="metrics" aria-labelledby="metrics-title" className="pt-20 md:pt-28">
+          <SectionHeading
+            id="metrics-title"
+            eyebrow="01 · Live metrics"
+            title="Every signal, streaming in real time"
+            highlight={[4, 5]}
+            description="Operational performance across monitored signals, updated every second. Select a card to inspect it in depth."
+            aside={
+              <span className="font-mono text-xs text-muted-foreground">
+                {metricCount} metrics · 1 Hz
+              </span>
+            }
+          />
+          <MetricsGrid loading={loading} selected={selected} onSelect={setSelected} />
+        </section>
 
-        {/* Alerts */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Active Alerts</CardTitle>
-            <span className="text-xs text-muted-foreground">{activeAlerts.length} active</span>
-          </CardHeader>
-          {activeAlerts.length === 0 ? (
-            <p className="text-sm text-green-400 py-4">✅ All systems operational</p>
-          ) : (
-            <ul className="space-y-3 mt-2">
-              {activeAlerts.slice(0, 5).map((a) => (
-                <li key={a.id} className="flex items-start gap-3">
-                  <SeverityBadge severity={a.severity} />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">{a.title}</p>
-                    <p className="text-xs text-muted-foreground truncate">{a.message}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-    </div>
+        <section id="focus" aria-labelledby="focus-title" className="pt-20 md:pt-28">
+          <SectionHeading
+            id="focus-title"
+            eyebrow="02 · Deep dive"
+            title="Zoom into the pulse"
+            highlight={[3]}
+            description="Hover the chart to scrub through recent samples. The dashed line marks the alerting threshold when one is configured."
+          />
+          <FocusSection selected={selected} onSelect={setSelected} />
+        </section>
+
+        <section id="incidents" aria-labelledby="incidents-title" className="pt-20 md:pt-28">
+          <SectionHeading
+            id="incidents-title"
+            eyebrow="03 · Incidents"
+            title="Anomalies and alerts, triaged"
+            highlight={[3]}
+            description="Isolation Forest flags statistically unusual readings; each one raises an alert you can acknowledge or resolve."
+          />
+          <IncidentPanels />
+        </section>
+      </main>
+
+      <SiteFooter />
+    </>
   );
 }

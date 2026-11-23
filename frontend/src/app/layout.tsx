@@ -6,25 +6,33 @@
     1. Sets HTML metadata (title, description, viewport)
     2. Applies global CSS
     3. Provides context providers (theme, auth, state)
-  
+
   This file runs on the SERVER by default ("use server" is implicit).
   Only add "use client" when you need browser APIs.
 */
 
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
 /*
-  Inter is loaded via next/font — this zero-runtime font loader:
+  Fonts are loaded via next/font — this zero-runtime font loader:
   - Downloads the font at BUILD TIME (no layout shift)
   - Self-hosts it (no Google tracking)
   - Generates a unique className to scope the font
+  Inter carries the UI; JetBrains Mono gives figures a precise, tabular feel.
 */
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
   display: "swap",
+});
+
+const mono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+  display: "swap",
+  weight: ["400", "500", "600"],
 });
 
 /*
@@ -48,7 +56,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f172a",
+  themeColor: "#04060d",
+  colorScheme: "dark",
   width: "device-width",
   initialScale: 1,
 };
@@ -63,8 +72,12 @@ export default function RootLayout({
       "dark" class on <html> enables our dark theme CSS variables.
       lang="en" is important for accessibility (screen readers).
     */
-    <html lang="en" className={`${inter.variable} dark`} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${mono.variable} dark`} suppressHydrationWarning>
       <body className="min-h-screen bg-background font-sans antialiased">
+        {/* Without JS, GSAP never runs — make sure nothing stays hidden. */}
+        <noscript>
+          <style>{`.gsap-init{visibility:visible!important}`}</style>
+        </noscript>
         {children}
       </body>
     </html>

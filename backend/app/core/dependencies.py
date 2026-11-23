@@ -27,6 +27,7 @@ from app.application.use_cases.detect_anomalies import (
     ResolveAlertUseCase,
 )
 from app.application.use_cases.get_metrics import GetMetricsUseCase, GetSingleMetricUseCase
+from app.core.config import settings
 from app.domain.repositories.anomaly_repository import IAnomalyRepository, IAlertRepository
 from app.domain.repositories.metric_repository import IMetricRepository
 from app.domain.services.anomaly_detection_service import AnomalyDetectionService
@@ -45,7 +46,10 @@ from app.infrastructure.websocket.connection_manager import ConnectionManager
 
 @lru_cache(maxsize=1)
 def get_connection_manager() -> ConnectionManager:
-    return ConnectionManager()
+    return ConnectionManager(
+        max_connections=settings.ws_max_connections,
+        send_timeout=settings.ws_send_timeout_seconds,
+    )
 
 
 @lru_cache(maxsize=1)

@@ -7,7 +7,7 @@ export function Spinner({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "inline-block w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin",
+        "inline-block h-5 w-5 animate-spin rounded-full border-2 border-brand/30 border-t-brand",
         className
       )}
       role="status"

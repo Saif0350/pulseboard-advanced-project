@@ -14,19 +14,23 @@ const label: Record<ConnectionStatus, string> = {
 };
 
 const dotColor: Record<ConnectionStatus, string> = {
-  connecting:   "bg-yellow-400 animate-pulse",
-  connected:    "bg-green-400 animate-pulse-slow",
-  disconnected: "bg-orange-400 animate-pulse",
-  error:        "bg-red-500",
+  connecting:   "bg-amber-400",
+  connected:    "bg-emerald-400",
+  disconnected: "bg-orange-400",
+  error:        "bg-rose-500",
 };
 
 interface Props { status: ConnectionStatus }
 
 export function ConnectionStatus({ status }: Props) {
+  const animated = status !== "error";
   return (
-    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span className={cn("w-2 h-2 rounded-full", dotColor[status])} />
-      {label[status]}
+    <div role="status" aria-live="polite" className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+      <span className="relative flex h-2 w-2" aria-hidden="true">
+        {animated && <span className={cn("absolute inline-flex h-full w-full animate-ping-slow rounded-full opacity-60", dotColor[status])} />}
+        <span className={cn("relative inline-flex h-2 w-2 rounded-full", dotColor[status])} />
+      </span>
+      <span className={cn(status === "connected" && "text-emerald-300")}>{label[status]}</span>
     </div>
   );
 }

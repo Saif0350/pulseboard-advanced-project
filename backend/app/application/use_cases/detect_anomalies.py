@@ -14,7 +14,9 @@ and 1 domain service. Notice: none of that complexity leaks to the API.
 
 from __future__ import annotations
 
-from typing import Callable, Awaitable, Optional
+import asyncio
+from datetime import datetime, timedelta
+from typing import Awaitable, Callable, Optional
 
 from app.application.dto.anomaly_dto import AlertDTO, AnomalyDTO
 from app.domain.entities.alert import Alert
@@ -48,21 +50,29 @@ class DetectAnomaliesUseCase:
         self._detection = detection_service
         self._broadcast = broadcast_fn
 
-    async def execute(self, metric: MetricName, value: float) -> Optional[AnomalyDTO]:
-        from datetime import datetime
-        from app.domain.entities.metric import MetricPoint
+    # How much history the detector sees for each evaluation
+    CONTEXT_WINDOW = timedelta(minutes=30)
+
+    async def execute(
+        self,
+        metric: MetricName,
+        value: float,
+        timestamp: Optional[datetime] = None,
+    ) -> Optional[AnomalyDTO]:
+        now = timestamp or datetime.utcnow()
 
         # Step 1: Persist the new data point
-        point = MetricPoint(metric=metric, value=value, timestamp=datetime.utcnow())
+        point = MetricPoint(metric=metric, value=value, timestamp=now)
         await self._metrics.save_point(point)
 
         # Step 2: Fetch series context for the ML model
-        from datetime import timedelta
-        since = datetime.utcnow() - timedelta(minutes=30)
+        since = now - self.CONTEXT_WINDOW
         series = await self._metrics.get_series(metric, since)
 
-        # Step 3: Ask domain service to evaluate (applies business rules)
-        anomaly = self._detection.evaluate(series)
+        # Step 3: Ask domain service to evaluate (applies business rules).
+        # Model fitting is CPU-bound, so it runs in a worker thread to keep
+        # the event loop free for HTTP requests and WebSocket fan-out.
+        anomaly = await asyncio.to_thread(self._detection.evaluate, series)
 
         if anomaly is None:
             return None

@@ -1,6 +1,6 @@
 /*
   PRESENTATION — src/presentation/components/ui/Card.tsx
-  Generic glass-card container used throughout the dashboard.
+  Generic premium surface used throughout the dashboard.
 */
 import { cn } from "@/lib/utils";
 
@@ -10,13 +10,7 @@ interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
 
 export function Card({ className, children, ...props }: CardProps) {
   return (
-    <div
-      className={cn(
-        "rounded-xl border border-border/50 bg-card/80 backdrop-blur-sm p-4 shadow-sm",
-        className
-      )}
-      {...props}
-    >
+    <div className={cn("surface rounded-2xl p-5", className)} {...props}>
       {children}
     </div>
   );
@@ -24,7 +18,7 @@ export function Card({ className, children, ...props }: CardProps) {
 
 export function CardHeader({ className, children, ...props }: CardProps) {
   return (
-    <div className={cn("flex items-center justify-between mb-3", className)} {...props}>
+    <div className={cn("mb-3 flex items-center justify-between", className)} {...props}>
       {children}
     </div>
   );
@@ -32,7 +26,7 @@ export function CardHeader({ className, children, ...props }: CardProps) {
 
 export function CardTitle({ className, children, ...props }: CardProps) {
   return (
-    <h3 className={cn("text-sm font-medium text-muted-foreground uppercase tracking-wide", className)} {...props}>
+    <h3 className={cn("text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground", className)} {...props}>
       {children}
     </h3>
   );

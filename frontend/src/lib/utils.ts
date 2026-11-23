@@ -1,35 +1,48 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { format, formatDistanceToNow } from "date-fns";
-import type { AnomalySeverity, MetricName, SystemStatus } from "@/types";
+import type { AnomalySeverity, MetricName, SystemStatus } from "@/domain/entities/metric";
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
+/**
+ * The API emits naive UTC ISO strings (no "Z" / offset). `new Date()` would
+ * interpret those as *local* time, shifting every timestamp by the viewer's
+ * UTC offset. Treat offset-less strings as UTC.
+ */
+const HAS_TZ = /(Z|[+-]\d{2}:?\d{2})$/i;
+export function parseServerDate(iso: string): Date {
+  return new Date(HAS_TZ.test(iso) ? iso : `${iso}Z`);
+}
+
 export function formatMetricValue(metric: MetricName, value: number): string {
+  if (!Number.isFinite(value)) return "—";
   switch (metric) {
     case "cpu_usage":
     case "memory_usage":
     case "error_rate":
       return `${value.toFixed(1)}%`;
     case "latency_p99":
-      return `${value.toFixed(0)}ms`;
+      return `${value.toFixed(0)} ms`;
     case "throughput":
     case "request_rate":
-      return `${value.toFixed(0)}/s`;
+      return `${value.toFixed(1)}/s`;
     case "revenue_per_min":
-      return `$${value.toFixed(2)}`;
+      return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     case "active_users":
-      return value.toLocaleString();
+      return Math.round(value).toLocaleString("en-US");
     default:
       return value.toFixed(2);
   }
 }
 
-export function formatTimestamp(iso: string, mode: "short" | "relative" = "short"): string {
-  const date = new Date(iso);
+export function formatTimestamp(iso: string, mode: "short" | "relative" | "full" = "short"): string {
+  const date = parseServerDate(iso);
+  if (Number.isNaN(date.getTime())) return "—";
   if (mode === "relative") return formatDistanceToNow(date, { addSuffix: true });
+  if (mode === "full") return format(date, "MMM d, HH:mm:ss");
   return format(date, "HH:mm:ss");
 }
 

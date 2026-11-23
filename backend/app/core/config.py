@@ -6,6 +6,9 @@ and .env files automatically. Fail-fast at startup if required vars
 are missing — never silently use wrong config in production.
 """
 
+from typing import List
+
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,17 +24,26 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
 
-    # CORS
-    cors_origins: list[str] = ["http://localhost:3000"]
+    # CORS — also used to validate the Origin header on WebSocket handshakes
+    cors_origins: List[str] = ["http://localhost:3000"]
 
     # App
     app_name: str = "PulseBoard API"
     version: str = "1.0.0"
     debug: bool = False
+    log_level: str = "INFO"
+    # Interactive API docs (/docs, /redoc). Disable in hardened deployments.
+    enable_docs: bool = True
 
     # Simulator
-    simulator_interval_seconds: float = 1.0
-    heartbeat_interval_seconds: float = 30.0
+    simulator_interval_seconds: float = Field(default=1.0, gt=0)
+    heartbeat_interval_seconds: float = Field(default=30.0, gt=0)
+
+    # WebSocket hub
+    ws_max_connections: int = Field(default=500, ge=1)
+    # A client that cannot accept a frame within this time is dropped so it
+    # never stalls the broadcast to everybody else.
+    ws_send_timeout_seconds: float = Field(default=5.0, gt=0)
 
 
 settings = Settings()

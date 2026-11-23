@@ -136,3 +136,8 @@ async def test_resolve_existing_alert(client, alert_repo):
     response = await client.patch(f"/api/alerts/{alert.id}/resolve")
     assert response.status_code == 200
     assert response.json()["status"] == "resolved"
+
+
+async def test_list_anomalies_limit_out_of_range_is_rejected(client):
+    assert (await client.get("/api/anomalies?limit=0")).status_code == 422
+    assert (await client.get("/api/anomalies?limit=100000")).status_code == 422
