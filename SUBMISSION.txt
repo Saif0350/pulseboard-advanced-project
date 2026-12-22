@@ -1,0 +1,11 @@
+CN7021 Advanced Software Engineering – Group Coursework
+Lab Group: GP1.F
+Project: PulseBoard 2.0 – Enhancing an Open-Source Real-Time Operations Dashboard
+
+Group members:
+- Saif Alam Ansari – 3119943 (Group Leader)
+- Sameer Khan – 3118761
+- Shashipreetham Katipelly – 3122509
+
+Original project: https://github.com/pkb94/pulseboard
+Our repository: https://github.com/Saif0350/pulseboard-advanced-project
